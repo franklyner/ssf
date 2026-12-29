@@ -52,10 +52,16 @@ func (c *Config) GetDuration(property string) (time.Duration, error) {
 	return dur, nil
 }
 
-// CreateConfig creates a new Config object and initializes it with the given config file ref.
-// To follow the principle described for Config, the config file is only read here. If
-// another key is requested later on then the application will fail. So properties should
-// contain every key that will ever be needed.
+// CreateConfig creates a new Config object and initializes it from the given
+// config file and/or environment variables. The config file is optional; a
+// missing file is ignored. An existing but unreadable or invalid file still
+// fails startup. Environment variables override file values. Env names follow
+// Viper's default mapping: the property key uppercased as-is (readTimeout ->
+// READTIMEOUT).
+//
+// To follow the principle described for Config, required keys are loaded here.
+// If another key is requested later on then the application will fail. So
+// properties should contain every key that will ever be needed.
 func CreateConfig(path string, name string, properties []string) Config {
 	var config Config = Config{
 		p: make(map[string]string),
@@ -67,18 +73,18 @@ func CreateConfig(path string, name string, properties []string) Config {
 	viper.SetConfigName(name)         // name of config file (without extension)
 	viper.AddConfigPath(path)         // path to look for the config file during normal exec
 	viper.AddConfigPath("../" + path) // path to look for the config file during package test
+	viper.AutomaticEnv()
 
 	if err := viper.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
-			log.Fatal("Error: config file couldn't be found")
+			log.Printf("Config file %q not found; using environment variables", name)
 		} else {
 			// Config file was found but another error was produced
 			log.Fatal("Error while reading config file")
 		}
-		panic(err)
+	} else {
+		log.Println("...done!")
 	}
-
-	log.Println("...done!")
 
 	config.LoadProperties(properties)
 	return config
@@ -90,11 +96,12 @@ func (c *Config) SetProperty(key string, value string) {
 	c.p[key] = value
 }
 
-// LoadProperties attempts to load all provided properties from the config file into memory
+// LoadProperties attempts to load all provided properties from the config file
+// or environment into memory. Environment variables override file values.
 func (c *Config) LoadProperties(properites []string) {
 	for _, prop := range properites {
 		if !viper.IsSet(prop) {
-			log.Panicf("Following property was requested as mandatory but is missing in the config file: %s", prop)
+			log.Panicf("Following property was requested as mandatory but was not found in the config file or environment: %s", prop)
 		}
 		val := viper.GetString(prop)
 		c.SetProperty(prop, val)
